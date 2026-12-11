@@ -471,6 +471,11 @@ const sendToBotDefault = async (container, browser, msg) => {
   }
 }
 
+// WebdriverIO v9/v10 $$ returns an ElementArray proxy. After await it stays a proxy whose
+// .entries()/.filter()/.map() are async (AsyncIterable / Promise), so plain Array usage
+// like for...of (...).entries() throws. Normalize to a real Array before Array methods.
+const asElementArray = (elements) => Array.from(elements || [])
+
 const receiveFromBotDefault = async (container, browser) => {
   let r = null
   if (container.useXpath()) {
@@ -495,6 +500,7 @@ const receiveFromBotDefault = async (container, browser) => {
   const orderSel = container.caps[Capabilities.WEBDRIVERIO_OUTPUT_ELEMENT_ORDER_SELECTOR]
   const orderAttr = container.caps[Capabilities.WEBDRIVERIO_OUTPUT_ELEMENT_ORDER_ATTRIBUTE]
   const orderOrder = container.caps[Capabilities.WEBDRIVERIO_OUTPUT_ELEMENT_ORDER_ORDER] || 'asc'
+  r = asElementArray(r)
   if (orderSel || orderAttr) {
     const orderVals = []
     for (const element of r) {
@@ -521,7 +527,7 @@ const _getTextFromElement = async (container, browser, element) => {
     if (_isNested(container, Capabilities.WEBDRIVERIO_OUTPUT_ELEMENT_TEXT_NESTED, true)) {
       for (const sel of trySelectors) {
         try {
-          const textElements = (await element.$$(sel)).filter(t => t.elementId)
+          const textElements = asElementArray(await element.$$(sel)).filter(t => t.elementId)
           if (textElements && textElements.length > 0) {
             const result = []
             for (const textElement of textElements) {
@@ -536,7 +542,7 @@ const _getTextFromElement = async (container, browser, element) => {
     } else {
       for (const sel of trySelectors) {
         try {
-          const textElements = (await container.findElements(sel)).filter(t => t.elementId)
+          const textElements = asElementArray(await container.findElements(sel)).filter(t => t.elementId)
           if (textElements && textElements.length > 0) {
             const result = []
             for (const textElement of textElements) {
@@ -618,8 +624,8 @@ const _getFormFromElement = async (container, browser, formElement, forms = []) 
         type: 'ChoiceSet',
         options: []
       }
-      const optionElements = await formElement.$$('option')
-      for (const [optionIndex, optionElement] of (optionElements || []).entries()) {
+      const optionElements = asElementArray(await formElement.$$('option'))
+      for (const [optionIndex, optionElement] of optionElements.entries()) {
         const optionName = cleanText(await optionElement.getText())
         const optionSelected = await optionElement.getAttribute('selected')
 
@@ -687,8 +693,8 @@ const getBotMessageDefault = async (container, browser, element, html) => {
     if (container.caps[Capabilities.WEBDRIVERIO_OUTPUT_ELEMENT_CARD_PAUSE]) {
       await browser.pause(container.caps[Capabilities.WEBDRIVERIO_OUTPUT_ELEMENT_CARD_PAUSE])
     }
-    const cardElements = await element.$$(container.caps[Capabilities.WEBDRIVERIO_OUTPUT_ELEMENT_CARD])
-    for (const cardElement of (cardElements || [])) {
+    const cardElements = asElementArray(await element.$$(container.caps[Capabilities.WEBDRIVERIO_OUTPUT_ELEMENT_CARD]))
+    for (const cardElement of cardElements) {
       const card = {}
 
       if (container.caps[Capabilities.WEBDRIVERIO_OUTPUT_ELEMENT_CARD_TEXT]) {
@@ -710,8 +716,8 @@ const getBotMessageDefault = async (container, browser, element, html) => {
         cardKey = await cardElement.getAttribute(container.caps[Capabilities.WEBDRIVERIO_OUTPUT_ELEMENT_CARD_KEY_ATTRIBUTE])
       }
       if (container.caps[Capabilities.WEBDRIVERIO_OUTPUT_ELEMENT_CARD_BUTTONS]) {
-        const buttonElements = await cardElement.$$(container.caps[Capabilities.WEBDRIVERIO_OUTPUT_ELEMENT_CARD_BUTTONS])
-        for (const buttonElement of (buttonElements || [])) {
+        const buttonElements = asElementArray(await cardElement.$$(container.caps[Capabilities.WEBDRIVERIO_OUTPUT_ELEMENT_CARD_BUTTONS]))
+        for (const buttonElement of buttonElements) {
           const button = await _getButtonFromElement(container, browser, buttonElement)
           if (button) {
             if (!button.payload && cardKey) {
@@ -723,8 +729,8 @@ const getBotMessageDefault = async (container, browser, element, html) => {
         }
       }
       if (container.caps[Capabilities.WEBDRIVERIO_OUTPUT_ELEMENT_CARD_MEDIA]) {
-        const mediaElements = await cardElement.$$(container.caps[Capabilities.WEBDRIVERIO_OUTPUT_ELEMENT_CARD_MEDIA])
-        for (const mediaElement of (mediaElements || [])) {
+        const mediaElements = asElementArray(await cardElement.$$(container.caps[Capabilities.WEBDRIVERIO_OUTPUT_ELEMENT_CARD_MEDIA]))
+        for (const mediaElement of mediaElements) {
           const media = await _getMediaFromElement(container, browser, mediaElement)
           if (media) {
             card.media = card.media || []
@@ -762,11 +768,11 @@ const getBotMessageDefault = async (container, browser, element, html) => {
       }
       const extraButtonElements = await container.findElements(container.caps[Capabilities.WEBDRIVERIO_OUTPUT_ELEMENT_EXTRA_BUTTONS])
       if (extraButtonElements) {
-        buttonElements = (buttonElements || []).concat(extraButtonElements)
+        buttonElements = asElementArray(buttonElements).concat(asElementArray(extraButtonElements))
       }
     }
 
-    for (const buttonElement of (buttonElements || [])) {
+    for (const buttonElement of asElementArray(buttonElements)) {
       const button = await _getButtonFromElement(container, browser, buttonElement)
       if (button) {
         botMsg.buttons = botMsg.buttons || []
@@ -794,7 +800,7 @@ const getBotMessageDefault = async (container, browser, element, html) => {
     } else {
       mediaElements = await container.findElements(mediaSelector)
     }
-    for (const mediaElement of (mediaElements || [])) {
+    for (const mediaElement of asElementArray(mediaElements)) {
       const media = await _getMediaFromElement(container, browser, mediaElement)
       if (media) {
         botMsg.media = botMsg.media || []
@@ -821,7 +827,7 @@ const getBotMessageDefault = async (container, browser, element, html) => {
     } else {
       formElements = await container.findElements(formsSelector)
     }
-    for (const formElement of (formElements || [])) {
+    for (const formElement of asElementArray(formElements)) {
       const form = await _getFormFromElement(container, browser, formElement, botMsg.forms)
       if (form) {
         botMsg.forms = botMsg.forms || []
@@ -1267,10 +1273,10 @@ class BotiumConnectorWebdriverIO {
         debug(`Using shadow root element ${this.caps[Capabilities.WEBDRIVERIO_SHADOW_ROOT]}`)
 
         this.findElement = (selector) => shadowRoot.shadow$(selector)
-        this.findElements = (selector) => shadowRoot.shadow$$(selector)
+        this.findElements = async (selector) => asElementArray(await shadowRoot.shadow$$(selector))
       } else {
         this.findElement = (selector) => this.browser.$(selector)
-        this.findElements = (selector) => this.browser.$$(selector)
+        this.findElements = async (selector) => asElementArray(await this.browser.$$(selector))
       }
 
       await this.openBot(this, this.browser)
@@ -1457,9 +1463,9 @@ class BotiumConnectorWebdriverIO {
     ) || this.caps[Capabilities.WEBDRIVERIO_OUTPUT_ELEMENT_DEBUG_HTML]
 
     try {
-      const r = await this.receiveFromBot(this, this.browser)
+      const r = asElementArray(await this.receiveFromBot(this, this.browser))
 
-      for (const [index, element] of (r || []).entries()) {
+      for (const [index, element] of r.entries()) {
         let html = null
         if (shouldLoadHtml) {
           try {
